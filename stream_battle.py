@@ -16,10 +16,11 @@ import io
 import json
 from pathlib import Path
 import re
+import sys
 import time
 import zipfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 DEFAULT_LAYOUT = ROOT / "configs" / "stream_1920x1080.json"
 DEFAULT_TARGET_FPS = 5.0
 MAX_WINDOW_FRAMES = 3
