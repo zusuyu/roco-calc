@@ -55,7 +55,7 @@ class CaptureTests(unittest.TestCase):
                               user=SimpleNamespace(IsWindow=lambda hwnd:True, IsIconic=lambda hwnd:False))
         modules = {'mss':SimpleNamespace(MSS=Grabber), 'mss.tools':SimpleNamespace(to_png=encode)}
         with tempfile.TemporaryDirectory() as directory, patch.dict('sys.modules', modules):
-            session = CaptureSession(api, 123, Path(directory), duration=2, fps=60, interval=0)
+            session = CaptureSession(api, 123, Path(directory), duration=2, fps=60, interval=0, max_retained_files=0)
             session.thread.start(); session.thread.join(5)
             self.assertFalse(session.thread.is_alive())
             stats = session.snapshot()
@@ -69,6 +69,36 @@ class CaptureTests(unittest.TestCase):
             self.assertTrue(all(png_size(session.folder/row['file']) == (2, 2) for row in records))
             self.assertTrue(all(a['elapsed_s'] < b['elapsed_s'] for a,b in zip(records, records[1:])))
             self.assertFalse(list(session.folder.glob('*.part')))
+
+    def test_default_five_fps_and_rolling_three_frame_retention(self):
+        class Shot:
+            rgb = b'\x20\x40\x60' * 4
+            size = (2, 2)
+        class Grabber:
+            monitors = [{"left": 0, "top": 0, "width": 1920, "height": 1080}]
+            def __enter__(self):return self
+            def __exit__(self, *args):return False
+            def grab(self, region):
+                if session.snapshot()['captured'] >= 7:session.stop.set()
+                return Shot()
+        def encode(rgb, size, level, output):
+            Path(output).write_bytes(b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>II', *size))
+        api = SimpleNamespace(dpi_mode='test', title=lambda hwnd:'fixture', dpi=lambda hwnd:120,
+                              area=lambda hwnd:Area(0, 0, 2, 2), foreground=lambda hwnd:True,
+                              user=SimpleNamespace(IsWindow=lambda hwnd:True, IsIconic=lambda hwnd:False))
+        modules = {'mss':SimpleNamespace(MSS=Grabber), 'mss.tools':SimpleNamespace(to_png=encode)}
+        with tempfile.TemporaryDirectory() as directory, patch.dict('sys.modules', modules):
+            session = CaptureSession(api, 123, Path(directory), duration=5)
+            self.assertEqual((session.fps, session.interval, session.max_retained_files), (5, 0, 3))
+            session.fps = 60
+            session.thread.start(); session.thread.join(5)
+            self.assertFalse(session.thread.is_alive())
+            stats = session.snapshot()
+            self.assertIsNone(stats['failure'])
+            self.assertGreaterEqual(stats['saved'], 5)
+            remaining = sorted(session.folder.glob('*.png'))
+            self.assertLessEqual(len(remaining), 3)
+            self.assertEqual(stats['pruned'], stats['saved'] - len(remaining))
 
 
 if __name__ == '__main__':unittest.main()
