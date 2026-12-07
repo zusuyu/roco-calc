@@ -11,14 +11,14 @@ $captureManifest = Join-Path $PSScriptRoot "packaging/capture.manifest"
 python -m PyInstaller --noconfirm --clean --onedir --windowed `
   --collect-submodules mss `
   --collect-all rapidocr `
-  --add-data "models/ocr;models/ocr" `
-  --add-data "configs/stream_1920x1080.json;configs" `
-  --add-data "data/pets.csv;data" `
-  --add-data "data/skills.csv;data" `
-  --add-data "data/learnsets.csv;data" `
-  --add-data "data/natures.csv;data" `
-  --add-data "data/type_relations.csv;data" `
-  --add-data "data/type_multipliers.csv;data" `
+  --add-data "$PSScriptRoot\models\ocr;models/ocr" `
+  --add-data "$PSScriptRoot\configs\stream_1920x1080.json;configs" `
+  --add-data "$PSScriptRoot\data\pets.csv;data" `
+  --add-data "$PSScriptRoot\data\skills.csv;data" `
+  --add-data "$PSScriptRoot\data\learnsets.csv;data" `
+  --add-data "$PSScriptRoot\data\natures.csv;data" `
+  --add-data "$PSScriptRoot\data\type_relations.csv;data" `
+  --add-data "$PSScriptRoot\data\type_multipliers.csv;data" `
   --name RocoLiveTracker `
   --manifest $captureManifest `
   --distpath dist/live_tracker `

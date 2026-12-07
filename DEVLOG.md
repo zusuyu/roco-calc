@@ -1,5 +1,11 @@
 # 开发日志
 
+## 2026-12-08 · 修复打包时资源路径被解析到 build 子目录
+
+- 第二次自动打包失败：模型下载和 UTF-8 中文输出都正常，但 PyInstaller 报 `Unable to find 'build\models\ocr'`。原因是 `--specpath build` 让 spec 文件里的相对来源路径以 `build` 目录为基准解析，而资源实际在项目根目录。
+- 修复：`build_live_tracker.ps1` 的 8 个 `--add-data` 来源改用 `$PSScriptRoot` 完整路径；目标路径保持不变。
+- 当前状态：等待推送后的 Windows 构建重新验证。
+
 ## 2026-12-07 · 修复打包脚本在英文 Windows 上的中文日志崩溃
 
 - 合并后首次自动打包失败：模型下载成功，但 `download_ocr.py` 打印「CPU 配置」时，GitHub 英文 Windows 控制台使用 cp1252 编码，无法输出中文，脚本以退出码 1 结束。
