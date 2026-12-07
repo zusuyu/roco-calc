@@ -2,6 +2,7 @@
 """Windows MSS持续抓屏工具。仅保存原始PNG和时间信息，不加载OCR。"""
 
 import argparse
+from collections import deque
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
@@ -35,12 +36,14 @@ class Area:
                 and self.top + self.height <= desktop["top"] + desktop["height"])
 
 
-def validate_settings(duration, fps, interval):
+def validate_settings(duration, fps, interval, max_retained_files=3):
     import math
     if not all(type(v) in (int, float) and math.isfinite(v) for v in (duration, fps, interval)):
         raise ValueError("时间和频率必须是有效数字")
     if not 1 <= duration <= 7200 or not 1 <= fps <= 60 or not 0 <= interval <= 300:
         raise ValueError("时长须为1～7200秒，抓屏频率1～60 FPS，保存间隔0～300秒")
+    if type(max_retained_files) is not int or not 0 <= max_retained_files <= 10000:
+        raise ValueError("最多保留帧数须为0～10000的整数（0表示不自动删除）")
 
 
 def png_size(path):
@@ -186,17 +189,18 @@ class Hotkeys(threading.Thread):
 
 
 class CaptureSession:
-    def __init__(self, api, hwnd, output, duration=600, fps=20, interval=1,
-                 events=None, single=False, require_foreground=True):
-        validate_settings(duration, fps, interval)
+    def __init__(self, api, hwnd, output, duration=600, fps=5, interval=0,
+                 events=None, single=False, require_foreground=True, max_retained_files=3):
+        validate_settings(duration, fps, interval, max_retained_files)
         self.api, self.hwnd, self.output = api, hwnd, Path(output)
         self.duration, self.fps, self.interval = duration, fps, interval
+        self.max_retained_files = max_retained_files
         self.events = events if events is not None else queue.SimpleQueue()
         self.single, self.require_foreground = single, require_foreground
         self.stop = threading.Event(); self.manual = threading.Event(); self.capture_done = threading.Event()
         self.pending = queue.Queue(maxsize=3)
         self.lock = threading.Lock()
-        self.stats = {"captured": 0, "saved": 0, "save_queue_dropped": 0,
+        self.stats = {"captured": 0, "saved": 0, "pruned": 0, "save_queue_dropped": 0,
                       "paused_checks": 0, "capture_total_ms": 0, "failure": None}
         self.folder = None; self.last_frame = None
         self.thread = threading.Thread(target=self.run, daemon=True)
@@ -212,6 +216,7 @@ class CaptureSession:
         self.stop.set()
 
     def writer(self):
+        retained = deque()
         try:
             from mss.tools import to_png
             with (self.folder / "frames.jsonl").open("w", encoding="utf-8") as log:
@@ -229,6 +234,16 @@ class CaptureSession:
                         self.last_frame = record
                         with self.lock:
                             self.stats["saved"] += 1
+                        if self.max_retained_files > 0 and record.get("reason") != "manual":
+                            retained.append(target)
+                            while len(retained) > self.max_retained_files:
+                                oldest = retained.popleft()
+                                try:
+                                    oldest.unlink(missing_ok=True)
+                                except OSError:
+                                    pass
+                                with self.lock:
+                                    self.stats["pruned"] += 1
                     finally:
                         if temporary.exists():
                             temporary.unlink()
@@ -246,6 +261,7 @@ class CaptureSession:
             source = {"version": VERSION, "window_title": self.api.title(self.hwnd),
                       "window_handle": self.hwnd, "started_at": datetime.now(timezone.utc).isoformat(),
                       "target_capture_fps": self.fps, "save_interval_s": self.interval,
+                      "max_retained_files": self.max_retained_files,
                       "planned_duration_s": self.duration, "dpi_awareness": self.api.dpi_mode,
                       "output_format": "PNG lossless, original client pixels; no resize"}
             self.events.put(("folder", str(self.folder)))
@@ -376,7 +392,8 @@ class App:
         self.windows = []; self.last_folder = None
         root.title("RocoCapture · 游戏窗口持续截图"); root.geometry("660x420"); root.minsize(620, 400)
         self.output = tk.StringVar(value=str(Path.home() / "Pictures" / "RocoCaptures"))
-        self.duration = tk.StringVar(value="10"); self.fps = tk.StringVar(value="20"); self.interval = tk.StringVar(value="1")
+        self.duration = tk.StringVar(value="10"); self.fps = tk.StringVar(value="5")
+        self.interval = tk.StringVar(value="0"); self.max_retained = tk.StringVar(value="3")
         self.status = tk.StringVar(value="选择游戏窗口，开始后工具自动最小化；F9开始/停止，F8额外留图。")
         panel = ttk.Frame(root, padding=16); panel.pack(fill="both", expand=True); panel.columnconfigure(0, weight=1)
         ttk.Label(panel, text="1. 选择游戏窗口（仅截取内容，不含标题栏）").grid(row=0, column=0, sticky="w")
@@ -390,10 +407,11 @@ class App:
         row = ttk.Frame(panel); row.grid(row=4, column=0, sticky="ew", pady=(0, 12))
         for i, (label, var, a, b) in enumerate([("时长(分钟)", self.duration, 1, 120),
                                                ("抓屏FPS", self.fps, 1, 60),
-                                               ("保存间隔(秒)", self.interval, 0, 300)]):
-            ttk.Label(row, text=label).grid(row=0, column=i, sticky="w", padx=(0, 18))
-            ttk.Spinbox(row, from_=a, to=b, textvariable=var, width=13).grid(row=1, column=i, padx=(0, 18))
-        ttk.Label(panel, text="PNG保留原始尺寸。间隔0＝尝试保存每帧；默认1秒一张，10分钟约600张。\n保存繁忙会跳过并计数。游戏切到后台时暂停抓图，切回继续；计时仍继续。",
+                                               ("保存间隔(秒)", self.interval, 0, 300),
+                                               ("最多保留(张)", self.max_retained, 0, 10000)]):
+            ttk.Label(row, text=label).grid(row=0, column=i, sticky="w", padx=(0, 14))
+            ttk.Spinbox(row, from_=a, to=b, textvariable=var, width=11).grid(row=1, column=i, padx=(0, 14))
+        ttk.Label(panel, text="PNG保留原始尺寸。默认每秒截取5帧、间隔0（逐帧保存）、最多滚动保留近3张原图（0＝不删）。\n保存繁忙会跳过并计数。游戏切到后台时暂停抓图，切回继续；计时仍继续。",
                   wraplength=610).grid(row=5, column=0, sticky="w", pady=(0, 12))
         row = ttk.Frame(panel); row.grid(row=6, column=0, sticky="ew")
         self.start_button = ttk.Button(row, text="开始监控 F9", command=self.toggle); self.start_button.pack(side="left")
@@ -432,10 +450,11 @@ class App:
             if not 0 <= i < len(self.windows):raise ValueError("请先选择一个游戏窗口")
             hwnd = self.windows[i]["hwnd"]; self.api.area(hwnd)
             duration, fps, interval = float(self.duration.get()) * 60, float(self.fps.get()), float(self.interval.get())
-            validate_settings(duration, fps, interval)
+            max_retained = int(self.max_retained.get())
+            validate_settings(duration, fps, interval, max_retained)
             folder = Path(self.output.get()).expanduser()
             self.session = CaptureSession(self.api, hwnd, folder, duration=duration, fps=fps, interval=interval,
-                                          events=self.events, single=single)
+                                          events=self.events, single=single, max_retained_files=max_retained)
             self.start_button.configure(text="停止监控 F9"); self.status.set("正在切换到游戏并开始抓图……")
             self.root.iconify(); self.api.user.SetForegroundWindow(hwnd)
             self.root.after(350, self.session.thread.start)

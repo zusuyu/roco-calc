@@ -9,10 +9,16 @@
 import argparse
 import math
 from pathlib import Path
+import sys
+import tempfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 MODEL_DIR = ROOT / "models" / "ocr"
-CONFIG_PATH = ROOT / ".cache" / "ocr.yaml"
+CONFIG_PATH = (
+    Path(tempfile.gettempdir()) / "roco-calc" / "ocr.yaml"
+    if getattr(sys, "frozen", False)
+    else ROOT / ".cache" / "ocr.yaml"
+)
 
 
 def load_image(path, crop=None, scale=1.0):
