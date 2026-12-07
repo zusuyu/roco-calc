@@ -1,5 +1,11 @@
 # 开发日志
 
+## 2026-12-08 · 补齐打包遗漏的 numpy 运行时子模块
+
+- 第三次构建：测试和 exe 打包都成功，但 exe 启动自检报 `No module named 'numpy._core._exceptions'`。该模块由 numpy 的 C 扩展在运行时动态导入，PyInstaller 静态扫描不到；PyInstaller 与 NumPy 自带的钩子只补了 `_dtype_ctypes` 和 `_multiarray_tests`，漏掉了 `_exceptions`。
+- 修复：`build_live_tracker.ps1` 的 PyInstaller 命令增加 `--hidden-import numpy._core._exceptions`。
+- 当前状态：等待推送后的 Windows 构建重新验证。
+
 ## 2026-12-08 · 修复打包时资源路径被解析到 build 子目录
 
 - 第二次自动打包失败：模型下载和 UTF-8 中文输出都正常，但 PyInstaller 报 `Unable to find 'build\models\ocr'`。原因是 `--specpath build` 让 spec 文件里的相对来源路径以 `build` 目录为基准解析，而资源实际在项目根目录。

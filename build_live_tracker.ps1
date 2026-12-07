@@ -11,6 +11,7 @@ $captureManifest = Join-Path $PSScriptRoot "packaging/capture.manifest"
 python -m PyInstaller --noconfirm --clean --onedir --windowed `
   --collect-submodules mss `
   --collect-all rapidocr `
+  --hidden-import numpy._core._exceptions `
   --add-data "$PSScriptRoot\models\ocr;models/ocr" `
   --add-data "$PSScriptRoot\configs\stream_1920x1080.json;configs" `
   --add-data "$PSScriptRoot\data\pets.csv;data" `
