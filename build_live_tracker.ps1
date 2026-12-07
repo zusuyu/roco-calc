@@ -1,6 +1,8 @@
 $ErrorActionPreference = "Stop"
 if (-not $IsWindows -and $env:OS -ne "Windows_NT") { throw "Build this executable on Windows." }
 Set-Location $PSScriptRoot
+# GitHub Actions 英文 Windows 控制台默认 cp1252，强制 Python 使用 UTF-8 输出中文日志
+$env:PYTHONUTF8 = "1"
 python -m pip install -r requirements-live-build.txt
 if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
 python download_ocr.py

@@ -1,5 +1,11 @@
 # 开发日志
 
+## 2026-12-07 · 修复打包脚本在英文 Windows 上的中文日志崩溃
+
+- 合并后首次自动打包失败：模型下载成功，但 `download_ocr.py` 打印「CPU 配置」时，GitHub 英文 Windows 控制台使用 cp1252 编码，无法输出中文，脚本以退出码 1 结束。
+- 修复：在 `build_live_tracker.ps1` 开头设置 `$env:PYTHONUTF8 = "1"`，让打包过程中的 Python 命令统一用 UTF-8 输出中文日志；不改识别逻辑和工作流。
+- 当前状态：等待推送后的 Windows 构建重新验证。
+
 ## 2026-12-07 · 合并贡献者 PR #2：Windows 5FPS 实时识别工具
 
 - 合并贡献者 zhoukj 的 PR #2（2 个提交）：新增 `windows_live_tracker.py` 一体工具，把每秒 5 帧抓屏和在线识别合在一起，最多排队 3 帧，每帧识别完立即删除原图，只保留 JSON 对局记录；同时新增离线流式识别 `stream_battle.py` 和 1920×1080 配置。
